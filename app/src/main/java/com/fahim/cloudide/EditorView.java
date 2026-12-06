@@ -93,25 +93,40 @@ public class EditorView extends AppCompatEditText {
         zoom = new ScaleGestureDetector(getContext(), new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override
             public boolean onScaleBegin(ScaleGestureDetector d) {
-                zoomPx = appliedPx = getTextSize();
-                zoomLast = 0;
+                zoomStart = zoomPx = getTextSize();
                 h.removeCallbacks(hlRun);
+                setPivotX(d.getFocusX());
+                setPivotY(d.getFocusY());
+                setLayerType(LAYER_TYPE_HARDWARE, null);
                 return true;
             }
 
-            // Changing the text size re-measures the whole document, so a pinch must not do it on every touch event.
-            // The wanted size is tracked cheaply and applied in coarse steps, at most about 20 times a second.
+            // Re-laying out the whole document is the slow part, so the pinch only scales the view's picture (cheap, done
+            // by the GPU). The real text size is applied once, when the fingers lift.
             @Override
             public boolean onScale(ScaleGestureDetector d) {
                 zoomPx = Math.max(spPx(8), Math.min(spPx(40), zoomPx * d.getScaleFactor()));
-                long now = android.os.SystemClock.uptimeMillis();
-                if (Math.abs(zoomPx - appliedPx) >= spPx(0.5f) && now - zoomLast >= 50) applyZoom();
+                float s = zoomPx / zoomStart;
+                setScaleX(s);
+                setScaleY(s);
                 return true;
             }
 
             @Override
             public void onScaleEnd(ScaleGestureDetector d) {
-                if (Math.abs(zoomPx - appliedPx) > 0.5f) applyZoom();
+                setScaleX(1f);
+                setScaleY(1f);
+                setLayerType(LAYER_TYPE_NONE, null);
+                Layout l = getLayout();
+                int line = l == null ? 0 : l.getLineForVertical(getScrollY());
+                if (Math.abs(zoomPx - zoomStart) > 0.5f) {
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, zoomPx);
+                    updateGutter();
+                    post(() -> {
+                        Layout n = getLayout();
+                        if (n != null) scrollTo(getScrollX(), n.getLineTop(Math.min(line, n.getLineCount() - 1)));
+                    });
+                }
                 if (host != null) host.onZoom(getTextSize() / spPx(1));
             }
         });
@@ -119,15 +134,7 @@ public class EditorView extends AppCompatEditText {
         updateGutter();
     }
 
-    private float zoomPx, appliedPx;
-    private long zoomLast;
-
-    private void applyZoom() {
-        appliedPx = zoomPx;
-        zoomLast = android.os.SystemClock.uptimeMillis();
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, zoomPx);
-        updateGutter();
-    }
+    private float zoomPx, zoomStart;
 
     private float spPx(float sp) {
         return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, getResources().getDisplayMetrics());

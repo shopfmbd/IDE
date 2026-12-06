@@ -60,8 +60,13 @@ final class ProjectSettingsDialog {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(c, 24), Ui.dp(c, 4), Ui.dp(c, 24), Ui.dp(c, 16));
 
+        // Local project opened only to fill in the repository (Upload/Download): show just the repository
+        // fields, not the build method, so Local is never shown next to GitHub options.
+        final boolean repoOnly = needRepo && cfg.local;
+
         // ---- Build method
-        box.addView(section(c, "Build method", "How this project is compiled when you run Build", false));
+        View methodHead = section(c, "Build method", "How this project is compiled when you run Build", false);
+        box.addView(methodHead);
         MaterialButtonToggleGroup mode = toggle(c, new String[]{"Local", "GitHub Actions"}, cfg.local ? 0 : 1);
         box.addView(mode);
         TextView modeHelp = new TextView(c);
@@ -164,7 +169,11 @@ final class ProjectSettingsDialog {
                     : "Compiles on this device with the built-in build tools. Works offline and needs no GitHub account.");
             for (View v : repoViews) v.setVisibility(cloud || needRepo ? View.VISIBLE : View.GONE);
             for (View v : cloudViews) v.setVisibility(cloud ? View.VISIBLE : View.GONE);
-            for (View v : localViews) v.setVisibility(cloud ? View.GONE : View.VISIBLE);
+            for (View v : localViews) v.setVisibility(cloud || repoOnly ? View.GONE : View.VISIBLE);
+            int mv = repoOnly ? View.GONE : View.VISIBLE;
+            methodHead.setVisibility(mv);
+            mode.setVisibility(mv);
+            modeHelp.setVisibility(mv);
             adv.setVisibility(cloud && ((MaterialSwitch) advRow.findViewWithTag("adv")).isChecked() ? View.VISIBLE : View.GONE);
         };
         mode.addOnButtonCheckedListener((g, id, checked) -> apply.run());
@@ -196,7 +205,7 @@ final class ProjectSettingsDialog {
 
         LinearLayout root = new LinearLayout(c);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.addView(title(c, "Project settings", proj.getName()));
+        root.addView(title(c, repoOnly ? "Repository" : "Project settings", repoOnly ? "Needed for upload and download of " + proj.getName() : proj.getName()));
         root.addView(sv, new LinearLayout.LayoutParams(-1, -2));
         root.addView(rule, new LinearLayout.LayoutParams(-1, Ui.dp(c, 1)));
         root.addView(foot);

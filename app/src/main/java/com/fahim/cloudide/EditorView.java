@@ -92,20 +92,40 @@ public class EditorView extends AppCompatEditText {
         pNum.setTextAlign(Paint.Align.RIGHT);
         zoom = new ScaleGestureDetector(getContext(), new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override
+            public boolean onScaleBegin(ScaleGestureDetector d) {
+                zoomPx = appliedPx = getTextSize();
+                zoomLast = 0;
+                h.removeCallbacks(hlRun);
+                return true;
+            }
+
+            // Changing the text size re-measures the whole document, so a pinch must not do it on every touch event.
+            // The wanted size is tracked cheaply and applied in coarse steps, at most about 20 times a second.
+            @Override
             public boolean onScale(ScaleGestureDetector d) {
-                float px = getTextSize() * d.getScaleFactor();
-                px = Math.max(spPx(8), Math.min(spPx(40), px));
-                setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
-                updateGutter();
+                zoomPx = Math.max(spPx(8), Math.min(spPx(40), zoomPx * d.getScaleFactor()));
+                long now = android.os.SystemClock.uptimeMillis();
+                if (Math.abs(zoomPx - appliedPx) >= spPx(0.5f) && now - zoomLast >= 50) applyZoom();
                 return true;
             }
 
             @Override
             public void onScaleEnd(ScaleGestureDetector d) {
+                if (Math.abs(zoomPx - appliedPx) > 0.5f) applyZoom();
                 if (host != null) host.onZoom(getTextSize() / spPx(1));
             }
         });
         ready = true;
+        updateGutter();
+    }
+
+    private float zoomPx, appliedPx;
+    private long zoomLast;
+
+    private void applyZoom() {
+        appliedPx = zoomPx;
+        zoomLast = android.os.SystemClock.uptimeMillis();
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, zoomPx);
         updateGutter();
     }
 
@@ -466,7 +486,6 @@ public class EditorView extends AppCompatEditText {
     void updateGutter() {
         if (!ready) return;
         Context c = getContext();
-        pNum.setTypeface(Fonts.mono(c));
         pNum.setTextSize(getTextSize() * 0.82f);
         int g = 0;
         if (showLines) {

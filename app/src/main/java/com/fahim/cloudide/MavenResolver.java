@@ -199,6 +199,7 @@ final class MavenResolver {
                 q.add(c);
             }
         }
+        dropSuperseded(sel, info);
         Set<String> seenFiles = new HashSet<>();
         for (Map.Entry<String, String> e : sel.entrySet()) {
             Node2 n = info.get(e.getKey());
@@ -209,6 +210,39 @@ final class MavenResolver {
         }
         log.log("resolved " + res.artifacts.size() + " artifact(s)");
         return res;
+    }
+
+    /**
+     * Old artifacts whose classes were later moved into another artifact. When both end up in the build the same class
+     * is defined twice and D8 fails. {obsolete group:artifact, version from which its classes live elsewhere,
+     * artifacts that now own them}.
+     */
+    private static final String[][] SUPERSEDED = {
+            {"androidx.collection:collection-ktx", "1.3.0", "androidx.collection:collection-jvm", "androidx.collection:collection", "androidx.collection:collection-android"},
+    };
+
+    private void dropSuperseded(Map<String, String> sel, Map<String, Node2> info) {
+        // what the build really contains after redirects, e.g. collection:1.4.0 becomes collection-jvm:1.4.0
+        Map<String, String> have = new HashMap<>();
+        for (Map.Entry<String, String> e : sel.entrySet()) {
+            Node2 n = info.get(e.getKey());
+            if (n == null || n.file == null) continue;
+            have.put(n.group + ":" + n.artifact, n.version);
+            have.put(e.getKey(), e.getValue());
+        }
+        for (String[] r : SUPERSEDED) {
+            String oldV = have.get(r[0]);
+            if (oldV == null || compare(oldV, r[1]) >= 0) continue;
+            for (int i = 2; i < r.length; i++) {
+                String newV = have.get(r[i]);
+                if (newV == null || compare(newV, r[1]) < 0) continue;
+                if (sel.remove(r[0]) != null) {
+                    res.notes.add("dropped " + r[0] + ":" + oldV + " (its classes are now inside " + r[i] + ":" + newV + ")");
+                    log.log("dropped " + r[0] + ":" + oldV + ", its classes are inside " + r[i] + ":" + newV);
+                }
+                break;
+            }
+        }
     }
 
     // ------------------------------------------------------------------ versions
